@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorteios</title>
+<meta name="claude:search" content="Aplicação para gerir rifas e sorteios. Cada sorteio tem números de 1 a n com preço por número; regista quem compra cada número e se pagou, mostra totais em euros e permite tirar um número vencedor. Vários sorteios em simultâneo, com grelha de números, lista de compradores e exportação em texto.">
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1c1b19;--mute:#6b6962;--line:#e2dfd6;--acc:#1f6f5c;--acc-ink:#fff;--paid:#1f6f5c;--owed:#c27a12;--free:#fff;--warn:#b3261e;--shadow:0 1px 2px rgba(0,0,0,.06),0 4px 16px rgba(0,0,0,.05)}
+@media (prefers-color-scheme:dark){:root{--bg:#161614;--card:#211f1d;--ink:#f1efe8;--mute:#a09d94;--line:#35322d;--acc:#4fb79d;--acc-ink:#0d1f1a;--paid:#3a9d84;--owed:#d99a32;--free:#211f1d;--warn:#ff8a80;--shadow:none}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header.top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+header.top h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.01em}
+header.top .sp{flex:1}
+main{max-width:980px;margin:0 auto;padding:18px}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:9px;cursor:pointer}
+button:hover{border-color:var(--mute)}
+button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button.dng{color:var(--warn)}
+button.sm{padding:5px 10px;font-size:14px}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:9px;padding:8px 10px;width:100%}
+input:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.muted{color:var(--mute)}
+.msg{padding:28px;text-align:center;color:var(--mute)}
+</style>
+<header class="top">
+  <button id="back" class="sm" hidden>← Sorteios</button>
+  <h1 id="title">Sorteios</h1>
+  <span class="sp"></span>
+  <button id="new" class="pri">Novo sorteio</button>
+</header>
+<main id="main"><div class="msg" id="loading">A carregar…</div></main>
+
+<style>
+.list{display:grid;gap:12px}
+.rcard{padding:16px 18px;display:flex;gap:16px;align-items:center;cursor:pointer;text-align:left;width:100%}
+.rcard:hover{border-color:var(--mute)}
+.rcard h3{margin:0 0 2px;font-size:17px}
+.rcard .meta{font-size:14px;color:var(--mute)}
+.rcard .bar{flex:1;min-width:80px;max-width:220px;height:8px;border-radius:5px;background:var(--line);overflow:hidden}
+.rcard .bar i{display:block;height:100%;background:var(--acc)}
+.rcard .num{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;color:var(--mute);min-width:90px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.stat{padding:12px 14px}
+.stat b{display:block;font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.stat span{font-size:13px;color:var(--mute)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+.tools input[type=search]{max-width:240px}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--mute);flex-wrap:wrap;margin:4px 0 10px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:5px;border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:6px;padding:14px}
+.cell{padding:0;height:46px;border-radius:9px;font-variant-numeric:tabular-nums;font-weight:600;background:var(--free);position:relative}
+.cell.paid{background:var(--paid);border-color:var(--paid);color:#fff}
+.cell.owed{background:var(--owed);border-color:var(--owed);color:#1c1b19}
+.cell.dim{opacity:.25}
+.cell.hit{outline:3px solid var(--ink);outline-offset:1px}
+.cell.win{box-shadow:0 0 0 3px var(--ink)}
+.cell small{position:absolute;right:3px;top:0;font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{font-variant-numeric:tabular-nums;font-weight:600}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
+.tag.paid{background:var(--paid);color:#fff;border-color:var(--paid)}
+.tag.owed{background:var(--owed);color:#1c1b19;border-color:var(--owed)}
+h2{font-size:16px;margin:22px 0 8px}
+.winner{padding:14px 18px;margin-bottom:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.winner .big{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.overlay[hidden]{display:none}
+.modal{width:min(440px,100%);padding:20px;max-height:92vh;overflow:auto}
+.modal h3{margin:0 0 14px;font-size:18px}
+.field{margin-bottom:12px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chk{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--ink)}
+.chk input{width:auto}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.acts .sp{flex:1}
+.err{color:var(--warn);font-size:14px;min-height:20px}
+.scroll{overflow-x:auto}
+.wrow{display:flex;gap:14px;align-items:center;padding:10px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+.wrow:first-of-type{border-top:0}
+.wrow .big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;min-width:56px}
+.wrow .who{flex:1;min-width:140px}
+.tag.done{background:var(--line);color:var(--mute)}
+.wbox{margin-bottom:14px;overflow:hidden}
+.wbox h3{margin:0;padding:12px 18px;font-size:15px}
+@media (max-width:560px){.rcard{flex-wrap:wrap}.rcard .bar{max-width:none}}
+</style>
+
+<div class="overlay" id="ov-raffle" hidden>
+  <form class="card modal" id="f-raffle" autocomplete="off">
+    <h3 id="fr-title">Novo sorteio</h3>
+    <div class="field"><label for="r-name">Nome do sorteio</label><input id="r-name" required maxlength="80" placeholder="Ex.: Rifa de Natal"></div>
+    <div class="row2">
+      <div class="field"><label for="r-n">Quantidade de números (1 a n)</label><input id="r-n" type="number" min="1" max="2000" step="1" required value="100"></div>
+      <div class="field"><label for="r-price">Preço por número (€)</label><input id="r-price" type="number" min="0" step="0.01" required value="2"></div>
+    </div>
+    <div class="field"><label for="r-date">Data do sorteio (opcional)</label><input id="r-date" type="date"></div>
+    <div class="err" id="r-err"></div>
+    <div class="acts"><button type="button" id="r-cancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
+  </form>
+</div>
+
+<div class="overlay" id="ov-sale" hidden>
+  <form class="card modal" id="f-sale" autocomplete="off">
+    <h3 id="s-title">Número</h3>
+    <div class="field"><label for="s-name">Comprador</label><input id="s-name" required maxlength="80" placeholder="Nome"></div>
+    <div class="field"><label for="s-contact">Contacto (opcional)</label><input id="s-contact" maxlength="80" placeholder="Telemóvel ou email"></div>
+    <div class="field"><label for="s-note">Nota (opcional)</label><input id="s-note" maxlength="120"></div>
+    <label class="chk"><input id="s-paid" type="checkbox"> Já pagou</label>
+    <div class="err" id="s-err"></div>
+    <div class="acts"><button type="button" class="dng" id="s-free" hidden>Libertar número</button><span class="sp"></span><button type="button" id="s-cancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
+  </form>
+</div>
+
+<div class="overlay" id="ov-win" hidden>
+  <form class="card modal" id="f-win" autocomplete="off">
+    <h3>Adicionar vencedor</h3>
+    <div class="field"><label for="w-num">Número vencedor</label>
+      <div style="display:flex;gap:8px"><input id="w-num" type="number" min="1" step="1" required><button type="button" id="w-rand">Sortear</button></div>
+      <div class="muted" style="font-size:13px;margin-top:4px">“Sortear” escolhe ao acaso entre os números vendidos que ainda não ganharam.</div></div>
+    <div class="field"><label for="w-prize">Prémio (opcional)</label><input id="w-prize" maxlength="80" placeholder="Ex.: 1.º prémio, cabaz"></div>
+    <div class="err" id="w-err"></div>
+    <div class="acts"><button type="button" id="w-cancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
+  </form>
+</div>
+
+<div class="overlay" id="ov-text" hidden>
+  <div class="card modal">
+    <h3>Lista para copiar</h3>
+    <textarea id="t-area" rows="10" readonly></textarea>
+    <div class="acts"><button type="button" id="t-close">Fechar</button></div>
+  </div>
+</div>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const eur=new Intl.NumberFormat('pt-PT',{style:'currency',currency:'EUR'});
+const fmt=n=>eur.format(n);
+function h(tag,attrs,...kids){const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(v===true)e.setAttribute(k,'');else if(v!==false&&v!=null)e.setAttribute(k,v);}for(const k of kids.flat()){e.append(k instanceof Node?k:document.createTextNode(k==null?'':String(k)));}return e;}
+const norm=s=>(s||'').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+
+let db=null,raffles=[],loaded=false,curId=null,sales=new Map(),unsubSales=null,query='',editingRaffle=null,editingNum=null,rafflesErr='';
+const cur=()=>raffles.find(r=>r.id===curId);
+
+function show(id,on){$(id).hidden=!on}
+function openRaffleForm(r){
+  editingRaffle=r||null;
+  $('fr-title').textContent=r?'Editar sorteio':'Novo sorteio';
+  $('r-name').value=r?r.name:'';$('r-n').value=r?r.n:100;$('r-price').value=r?r.price:2;$('r-date').value=r&&r.date?r.date:'';
+  $('r-err').textContent='';show('ov-raffle',true);$('r-name').focus();
+}
+$('new').onclick=()=>openRaffleForm(null);
+$('r-cancel').onclick=()=>show('ov-raffle',false);
+$('f-raffle').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const name=$('r-name').value.trim(),n=parseInt($('r-n').value,10),price=parseFloat($('r-price').value),date=$('r-date').value;
+  if(!name||!(n>=1)||n>2000||!(price>=0)){$('r-err').textContent='Verifique os campos (n entre 1 e 2000).';return}
+  if(editingRaffle){
+    const maxSold=Math.max(0,...[...sales.keys()]);
+    if(n<maxSold){$('r-err').textContent='Já há o número '+maxSold+' vendido; n não pode ser menor.';return}
+  }
+  try{
+    if(editingRaffle){await db.doc('raffles/'+editingRaffle.id).update({name,n,price,date})}
+    else{const id=Math.random().toString(16).slice(2,10);await db.doc('raffles/'+id).set({name,n,price,date,createdAt:Date.now(),sold:0,paid:0});go(id)}
+    show('ov-raffle',false);
+  }catch(err){$('r-err').textContent='Não foi possível guardar.'}
+});
+
+function go(id){location.hash=id?'s-'+id:'';route()}
+function route(){
+  const m=/^#s-([0-9a-f]+)$/.exec(location.hash);
+  const id=m?m[1]:null;
+  if(id!==curId){
+    curId=id;sales=new Map();query='';
+    if(unsubSales){try{unsubSales()}catch(_){}unsubSales=null}
+    if(id&&db){
+      unsubSales=db.collection('raffles/'+id+'/sales').onSnapshot(snap=>{
+        const m=new Map();snap.docs.forEach(d=>m.set(parseInt(d.id,10),d.data()));sales=m;syncCounts();render();
+      },()=>{});
+    }
+  }
+  render();
+}
+window.addEventListener('hashchange',route);
+$('back').onclick=()=>go(null);
+
+async function syncCounts(){
+  const r=cur();if(!r)return;
+  const sold=sales.size;let paid=0;sales.forEach(s=>{if(s.paid)paid++});
+  if(r.sold!==sold||r.paid!==paid){try{await db.doc('raffles/'+r.id).update({sold,paid})}catch(_){}}
+}
+
+function render(){
+  const main=$('main');
+  $('back').hidden=!curId;
+  if(rafflesErr){main.replaceChildren(h('div',{class:'msg'},rafflesErr));$('new').hidden=true;return}
+  if(!loaded){return}
+  $('new').hidden=!!curId;
+  if(!curId){$('title').textContent='Sorteios';renderList(main)}
+  else{const r=cur();if(!r){$('title').textContent='Sorteio';main.replaceChildren(h('div',{class:'msg'},loaded?'Sorteio não encontrado.':'A carregar…'));return}$('title').textContent=r.name;renderRaffle(main,r)}
+}
+
+function renderList(main){
+  if(!raffles.length){main.replaceChildren(h('div',{class:'msg card'},'Ainda não há sorteios. Crie o primeiro com “Novo sorteio”.'));return}
+  const key=r=>r.date||new Date(r.createdAt||0).toISOString().slice(0,10);
+  const act=raffles.filter(r=>!r.closed).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const old=raffles.filter(r=>r.closed).sort((a,b)=>key(b).localeCompare(key(a)));
+  const card=r=>{
+    const sold=r.sold||0,paid=r.paid||0,pct=r.n?Math.round(sold/r.n*100):0,ws=winnersOf(r);
+    return h('button',{class:'card rcard',onclick:()=>go(r.id)},
+      h('div',{style:'flex:1;min-width:150px'},h('h3',{},r.name),
+        h('div',{class:'meta'},r.n+' números · '+fmt(r.price)+' cada'+(r.date?' · sorteio em '+r.date.split('-').reverse().join('/'):'')),
+        ws.length?h('div',{class:'meta'},(ws.length>1?'Vencedores: ':'Vencedor: ')+ws.map(w=>w.number+(w.name?' ('+w.name+')':'')).join(', ')):null),
+      h('div',{class:'bar'},h('i',{style:'width:'+pct+'%'})),
+      h('div',{class:'num'},sold+' / '+r.n+' vendidos',h('br'),fmt(paid*r.price)+' recebidos'));
+  };
+  const out=[];
+  out.push(h('h2',{style:'margin-top:0'},'Em curso'));
+  out.push(act.length?h('div',{class:'list'},act.map(card)):h('div',{class:'msg card'},'Nenhum sorteio em curso.'));
+  if(old.length){out.push(h('h2',{},'Sorteios anteriores ('+old.length+')'));out.push(h('div',{class:'list'},old.map(card)))}
+  main.replaceChildren(...out);
+}
+function winnersOf(r){return Array.isArray(r.winners)?r.winners:(r.winner&&r.winner.number?[r.winner]:[])}
+
+function renderRaffle(main,r){
+  const sold=sales.size;let paid=0;sales.forEach(s=>{if(s.paid)paid++});
+  const owed=sold-paid,free=r.n-sold,q=norm(query);
+  const stats=h('div',{class:'stats'},
+    stat(sold+' / '+r.n,'vendidos'),stat(String(free),'livres'),
+    stat(fmt(paid*r.price),'recebido ('+paid+')'),stat(fmt(owed*r.price),'por receber ('+owed+')'),stat(fmt(sold*r.price),'total vendido'));
+  const parts=[stats];
+  const ws=winnersOf(r),wnums=new Set(ws.map(w=>w.number));
+  if(r.closed)parts.push(h('div',{class:'muted',style:'margin-bottom:10px'},'Sorteio terminado'+(r.closedAt?' em '+new Date(r.closedAt).toLocaleDateString('pt-PT'):'')+'.'));
+  if(ws.length){
+    parts.push(h('div',{class:'card wbox'},h('h3',{},ws.length>1?'Vencedores ('+ws.length+')':'Vencedor'),
+      ws.map((w,i)=>{const s=sales.get(w.number);return h('div',{class:'wrow'},h('div',{class:'big'},w.number),
+        h('div',{class:'who'},h('b',{},s?s.name:(w.name||'(número libertado)')),h('div',{class:'muted'},[w.prize,s&&s.contact].filter(Boolean).join(' · '))),
+        h('button',{class:'sm',onclick:()=>removeWinner(r,i)},'Remover'))})));
+  }
+  const search=h('input',{type:'search',placeholder:'Procurar comprador ou número…',value:query,'aria-label':'Procurar',oninput:e=>{query=e.target.value;const pos=e.target.selectionStart;render();const i=$('main').querySelector('input[type=search]');if(i){i.focus();try{i.setSelectionRange(pos,pos)}catch(_){}}}});
+  parts.push(h('div',{class:'tools'},search,h('span',{style:'flex:1'}),
+    h('button',{class:'sm',onclick:()=>openWin(r)},'Adicionar vencedor'),
+    h('button',{class:'sm',onclick:()=>db.doc('raffles/'+r.id).update(r.closed?{closed:false}:{closed:true,closedAt:Date.now()})},r.closed?'Reabrir':'Terminar sorteio'),
+    h('button',{class:'sm',onclick:()=>copyList(r)},'Copiar lista'),
+    h('button',{class:'sm',onclick:()=>openRaffleForm(r)},'Editar'),
+    h('button',{class:'sm dng',onclick:e=>delRaffle(r,e.currentTarget)},'Apagar')));
+  parts.push(h('div',{class:'legend'},h('span',{},h('i',{style:'background:var(--free)'}),'livre'),h('span',{},h('i',{style:'background:var(--owed)'}),'vendido, por pagar'),h('span',{},h('i',{style:'background:var(--paid)'}),'vendido e pago')));
+  const cells=[];
+  for(let i=1;i<=r.n;i++){
+    const s=sales.get(i);
+    const match=q&&(String(i)===q||(s&&norm(s.name+' '+(s.contact||'')).includes(q)));
+    const cls='cell'+(s?(s.paid?' paid':' owed'):'')+(q?(match?' hit':' dim'):'')+(wnums.has(i)?' win':'');
+    cells.push(h('button',{class:cls,title:s?s.name:'Livre',onclick:()=>openSale(i)},String(i)));
+  }
+  parts.push(h('div',{class:'card grid'},cells));
+  const rows=[...sales.entries()].sort((a,b)=>a[0]-b[0]).filter(([n,s])=>!q||String(n)===q||norm(s.name+' '+(s.contact||'')+' '+(s.note||'')).includes(q));
+  parts.push(h('h2',{},'Compradores ('+rows.length+')'));
+  parts.push(rows.length?h('div',{class:'card scroll'},h('table',{},
+    h('thead',{},h('tr',{},['Nº','Nome','Contacto','Nota','Estado',''].map(t=>h('th',{},t)))),
+    h('tbody',{},rows.map(([n,s])=>h('tr',{},h('td',{class:'n'},n),h('td',{},s.name),h('td',{class:'muted'},s.contact||''),h('td',{class:'muted'},s.note||''),
+      h('td',{},h('span',{class:'tag '+(s.paid?'paid':'owed')},s.paid?'pago':'por pagar')),
+      h('td',{},h('button',{class:'sm',onclick:()=>openSale(n)},'Editar'))))))):h('div',{class:'msg card'},sold?'Sem resultados.':'Ainda não há números vendidos. Toque num número para registar um comprador.'));
+  main.replaceChildren(...parts);
+}
+function stat(b,s){return h('div',{class:'card stat'},h('b',{},b),h('span',{},s))}
+
+function openSale(n){
+  editingNum=n;const s=sales.get(n);
+  $('s-title').textContent='Número '+n+(s?'':' · livre');
+  $('s-name').value=s?s.name:'';$('s-contact').value=s?s.contact||'':'';$('s-note').value=s?s.note||'':'';$('s-paid').checked=s?!!s.paid:false;
+  $('s-free').hidden=!s;$('s-err').textContent='';show('ov-sale',true);$('s-name').focus();
+}
+$('s-cancel').onclick=()=>show('ov-sale',false);
+$('f-sale').addEventListener('submit',async e=>{
+  e.preventDefault();const r=cur();if(!r)return;
+  const name=$('s-name').value.trim();if(!name){$('s-err').textContent='Indique o nome do comprador.';return}
+  const prev=sales.get(editingNum);
+  try{
+    await db.doc('raffles/'+r.id+'/sales/'+editingNum).set({number:editingNum,name,contact:$('s-contact').value.trim(),note:$('s-note').value.trim(),paid:$('s-paid').checked,at:prev&&prev.at?prev.at:Date.now()});
+    show('ov-sale',false);
+  }catch(err){$('s-err').textContent='Não foi possível guardar.'}
+});
+$('s-free').onclick=async()=>{
+  const r=cur();if(!r)return;
+  try{await db.doc('raffles/'+r.id+'/sales/'+editingNum).delete();show('ov-sale',false)}catch(_){$('s-err').textContent='Não foi possível libertar.'}
+};
+
+let winRaffle=null;
+function openWin(r){winRaffle=r;$('w-num').value='';$('w-prize').value='';$('w-err').textContent='';show('ov-win',true);$('w-num').focus()}
+$('w-cancel').onclick=()=>show('ov-win',false);
+$('w-rand').onclick=()=>{
+  const r=cur();if(!r)return;
+  const have=new Set(winnersOf(r).map(w=>w.number));
+  const nums=[...sales.keys()].filter(n=>!have.has(n));
+  if(!nums.length){$('w-err').textContent='Não há números vendidos por sortear.';return}
+  $('w-num').value=nums[Math.floor(Math.random()*nums.length)];$('w-err').textContent='';
+};
+$('f-win').addEventListener('submit',async e=>{
+  e.preventDefault();const r=cur();if(!r)return;
+  const num=parseInt($('w-num').value,10),ws=winnersOf(r);
+  if(!(num>=1&&num<=r.n)){$('w-err').textContent='Número fora do intervalo 1 a '+r.n+'.';return}
+  if(!sales.has(num)){$('w-err').textContent='Esse número não foi vendido.';return}
+  if(ws.some(w=>w.number===num)){$('w-err').textContent='Esse número já está na lista de vencedores.';return}
+  const entry={number:num,name:sales.get(num).name,prize:$('w-prize').value.trim(),at:Date.now()};
+  try{await db.doc('raffles/'+r.id).update({winners:[...ws,entry],winner:null});show('ov-win',false)}catch(_){$('w-err').textContent='Não foi possível guardar.'}
+});
+async function removeWinner(r,i){
+  const ws=winnersOf(r).filter((_,k)=>k!==i);
+  try{await db.doc('raffles/'+r.id).update({winners:ws,winner:null})}catch(_){}
+}
+function alert0(t){$('t-area').value=t;show('ov-text',true)}
+$('t-close').onclick=()=>show('ov-text',false);
+
+function listText(r){
+  const lines=['Sorteio: '+r.name+' ('+r.n+' números, '+fmt(r.price)+' cada)'];
+  [...sales.entries()].sort((a,b)=>a[0]-b[0]).forEach(([n,s])=>lines.push(n+'\t'+s.name+'\t'+(s.contact||'')+'\t'+(s.paid?'pago':'por pagar')));
+  return lines.join('\n');
+}
+async function copyList(r){
+  const t=listText(r);
+  try{await navigator.clipboard.writeText(t);$('t-area').value='Copiado para a área de transferência.\n\n'+t;}catch(_){$('t-area').value=t}
+  show('ov-text',true);
+}
+let delArmed=null;
+function delRaffle(r,b){
+  if(delArmed!==r.id){delArmed=r.id;if(b){b.textContent='Confirmar apagar';setTimeout(()=>{if(delArmed===r.id){delArmed=null;if(b.isConnected)b.textContent='Apagar'}},4000)}return}
+  delArmed=null;
+  (async()=>{try{
+    for(const n of [...sales.keys()])await db.doc('raffles/'+r.id+'/sales/'+n).delete();
+    await db.doc('raffles/'+r.id).delete();go(null);
+  }catch(_){alert0('Não foi possível apagar.')}})();
+}
+
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false)}});
+
+(async function init(){
+  const t=setTimeout(()=>{if(!loaded&&!rafflesErr){rafflesErr='Não foi possível carregar os dados. Volte a abrir a página.';render()}},10000);
+  try{db=await claude.use('db')}catch(_){db=null}
+  if(!db){clearTimeout(t);rafflesErr='Inicie sessão para usar esta página: os sorteios ficam guardados na sua conta.';render();return}
+  db.collection('raffles').onSnapshot(snap=>{
+    clearTimeout(t);raffles=snap.docs.map(d=>Object.assign({id:d.id},d.data()));loaded=true;rafflesErr='';
+    if(curId===null&&/^#s-/.test(location.hash))route();else render();
+  },()=>{clearTimeout(t);rafflesErr='Sem acesso aos dados deste sorteio.';render()});
+  route();
+})();
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

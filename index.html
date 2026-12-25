@@ -35,8 +35,9 @@ label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
   <button id="back" class="sm" hidden>← Sorteios</button>
   <h1 id="title">Sorteios</h1>
   <span class="sp"></span>
-  <span id="sync" class="muted noprint" style="font-size:13px"></span>
-  <button id="cfgBtn" class="sm">Definições</button>
+  <button id="exp" class="sm noprint">Exportar dados</button>
+  <button id="imp" class="sm noprint">Importar dados</button>
+  <input id="impFile" type="file" accept=".json,application/json" hidden>
   <button id="new" class="pri">Novo sorteio</button>
 </header>
 <div class="muted noprint" id="note" style="text-align:center;font-size:13px;padding:6px" hidden></div>
@@ -146,25 +147,6 @@ tr,.wrow,.stat{break-inside:avoid}
     <div class="field"><label for="w-prize">Prémio (opcional)</label><input id="w-prize" maxlength="80" placeholder="Ex.: 1.º prémio, cabaz"></div>
     <div class="err" id="w-err"></div>
     <div class="acts"><button type="button" id="w-cancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
-  </form>
-</div>
-
-<div class="overlay" id="ov-cfg" hidden>
-  <form class="card modal" id="f-cfg" autocomplete="off">
-    <h3>Guardar os dados no GitHub</h3>
-    <p class="muted" style="font-size:14px;margin:0 0 12px">Os dados ficam num ficheiro JSON do repositório indicado. Recomendo um repositório <b>privado</b> só para os dados (por exemplo “sorteios-dados”), porque contém nomes e contactos.</p>
-    <div class="row2">
-      <div class="field"><label for="c-owner">Utilizador</label><input id="c-owner" required value="jmac931"></div>
-      <div class="field"><label for="c-repo">Repositório</label><input id="c-repo" required placeholder="sorteios-dados"></div>
-    </div>
-    <div class="row2">
-      <div class="field"><label for="c-path">Ficheiro</label><input id="c-path" required value="data.json"></div>
-      <div class="field"><label for="c-branch">Ramo</label><input id="c-branch" required value="main"></div>
-    </div>
-    <div class="field"><label for="c-token">Token de acesso</label><input id="c-token" type="password" required autocomplete="off" placeholder="github_pat_…"></div>
-    <p class="muted" style="font-size:13px;margin:0">Crie em GitHub → Settings → Developer settings → Fine-grained tokens, limitado a esse repositório, com a permissão <b>Contents: Read and write</b>. O token fica guardado só neste navegador.</p>
-    <div class="err" id="c-err"></div>
-    <div class="acts"><button type="button" class="dng" id="c-forget" hidden>Esquecer</button><span class="sp"></span><button type="button" id="c-cancel">Cancelar</button><button class="pri" type="submit">Ligar</button></div>
   </form>
 </div>
 
@@ -404,107 +386,31 @@ function localDb(){
     })
   };
 }
-const CFG_KEY='sorteios-gh-cfg';
-const loadCfg=()=>{try{return JSON.parse(localStorage.getItem(CFG_KEY)||'null')}catch(_){return null}};
-function setStatus(t,bad){const e=$('sync');e.textContent=t;e.style.color=bad?'var(--warn)':''}
-const enc=str=>{const b=new TextEncoder().encode(str);let bin='';b.forEach(c=>bin+=String.fromCharCode(c));return btoa(bin)};
-const dec=b64=>{const bin=atob(b64.replace(/\s/g,''));return new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)))};
-
-async function githubDb(cfg){
-  const api='https://api.github.com/repos/'+encodeURIComponent(cfg.owner)+'/'+encodeURIComponent(cfg.repo)+'/contents/'+cfg.path.split('/').map(encodeURIComponent).join('/');
-  const headers={Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
-  let data={},sha=null,pending=[],timer=null,flushing=false;
-  const subs=new Set();const fire=()=>subs.forEach(f=>f());
-  const kids=p=>Object.keys(data).filter(k=>k.startsWith(p+'/')&&k.slice(p.length+1).indexOf('/')<0);
-  async function fetchRemote(){
-    const res=await fetch(api+'?ref='+encodeURIComponent(cfg.branch),{headers,cache:'no-store'});
-    if(res.status===404){data={};sha=null;return}
-    if(res.status===401||res.status===403)throw new Error('acesso recusado ('+res.status+'); verifique o token');
-    if(!res.ok)throw new Error('GET '+res.status);
-    const j=await res.json();
-    sha=j.sha;data=j.content?JSON.parse(dec(j.content)||'{}'):{};
-  }
-  async function put(){
-    const body={message:'Atualização dos sorteios',content:enc(JSON.stringify(data)),branch:cfg.branch};
-    if(sha)body.sha=sha;
-    const res=await fetch(api,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)});
-    if(res.status===409||res.status===422)return 'conflict';
-    if(res.status===401||res.status===403||res.status===404)throw new Error('sem permissão de escrita ('+res.status+')');
-    if(!res.ok)throw new Error('PUT '+res.status);
-    sha=(await res.json()).content.sha;return 'ok';
-  }
-  async function flush(){
-    if(flushing)return;flushing=true;
-    try{
-      while(pending.length){
-        const batch=pending;pending=[];
-        setStatus('A guardar…');
-        let tries=0;
-        while(true){
-          let r;
-          try{r=await put()}catch(e){pending=batch.concat(pending);throw e}
-          if(r==='ok')break;
-          if(++tries>3){pending=batch.concat(pending);throw new Error('conflito')}
-          await fetchRemote();batch.forEach(fn=>fn(data));fire();
-        }
-      }
-      setStatus('Guardado');
-    }catch(e){
-      setStatus('Erro ao guardar: '+e.message+' (nova tentativa em 15 s)',true);
-      clearTimeout(timer);timer=setTimeout(flush,15000);
-    }finally{flushing=false}
-  }
-  function mutate(fn){fn(data);fire();pending.push(fn);clearTimeout(timer);timer=setTimeout(flush,500);setStatus('A guardar…')}
-  setInterval(async()=>{
-    if(pending.length||flushing||document.hidden)return;
-    try{const before=sha;await fetchRemote();if(pending.length)pending.forEach(fn=>fn(data));if(sha!==before||pending.length)fire()}catch(_){}
-  },60000);
-  await fetchRemote();
-  if(!sha&&Object.keys(data).length===0){
-    try{const loc=JSON.parse(localStorage.getItem('sorteios-db')||'{}');if(Object.keys(loc).length){data=loc;pending.push(()=>{});timer=setTimeout(flush,200);setStatus('A importar dados deste navegador…')}}catch(_){}
-  }
-  const clone=x=>JSON.parse(JSON.stringify(x));
-  return {
-    doc:path=>({
-      set:async d=>{const c=clone(d);mutate(m=>{m[path]=clone(c)})},
-      update:async d=>{if(!data[path])throw new Error('missing');const c=clone(d);mutate(m=>{if(m[path])m[path]=Object.assign({},m[path],clone(c))})},
-      delete:async()=>{mutate(m=>{delete m[path]})}
-    }),
-    collection:path=>({
-      onSnapshot:cb=>{const f=()=>cb({docs:kids(path).map(k=>({id:k.slice(path.length+1),data:()=>data[k]}))});subs.add(f);setTimeout(f,0);return()=>subs.delete(f)}
-    })
-  };
-}
-
-function openCfg(){
-  const c=loadCfg();
-  if(c&&!c.local){$('c-owner').value=c.owner;$('c-repo').value=c.repo;$('c-path').value=c.path;$('c-branch').value=c.branch}
-  $('c-token').value='';$('c-err').textContent='';$('c-forget').hidden=!c;show('ov-cfg',true);
-}
-$('cfgBtn').onclick=openCfg;
-$('c-cancel').onclick=()=>show('ov-cfg',false);
-$('c-forget').onclick=()=>{try{localStorage.removeItem(CFG_KEY)}catch(_){}location.reload()};
-$('f-cfg').addEventListener('submit',e=>{
-  e.preventDefault();
-  const c={owner:$('c-owner').value.trim(),repo:$('c-repo').value.trim(),path:$('c-path').value.trim(),branch:$('c-branch').value.trim(),token:$('c-token').value.trim()};
-  if(!c.owner||!c.repo||!c.path||!c.branch||!c.token){$('c-err').textContent='Preencha todos os campos.';return}
-  try{localStorage.setItem(CFG_KEY,JSON.stringify(c))}catch(_){$('c-err').textContent='Não foi possível guardar neste navegador.';return}
+const DB_KEY='sorteios-db';
+function todayStr(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+$('exp').onclick=()=>{
+  let txt='{}';try{txt=localStorage.getItem(DB_KEY)||'{}'}catch(_){}
+  const blob=new Blob([JSON.stringify(JSON.parse(txt),null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='sorteios-'+todayStr()+'.json';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+};
+$('imp').onclick=()=>$('impFile').click();
+$('impFile').addEventListener('change',async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  let obj;
+  try{obj=JSON.parse(await f.text())}catch(_){alert0('O ficheiro não é um JSON válido.');return}
+  const keys=obj&&typeof obj==='object'&&!Array.isArray(obj)?Object.keys(obj):[];
+  if(!keys.every(k=>/^raffles\/[0-9a-f]+(\/sales\/\d+)?$/.test(k))){alert0('O ficheiro não tem o formato de dados dos sorteios.');return}
+  const nR=keys.filter(k=>k.indexOf('/sales/')<0).length;
+  if(!confirm('Substituir todos os dados atuais por este ficheiro ('+nR+' sorteios, '+(keys.length-nR)+' números vendidos)?'))return;
+  try{localStorage.setItem(DB_KEY,JSON.stringify(obj))}catch(_){alert0('Não foi possível guardar neste navegador.');return}
   location.reload();
 });
-function cfgMsg(text,withLocal){
-  const kids=[h('div',{style:'margin-bottom:12px'},text),h('button',{class:'pri',onclick:openCfg},'Configurar GitHub')];
-  if(withLocal)kids.push(' ',h('button',{onclick:()=>{try{localStorage.setItem(CFG_KEY,JSON.stringify({local:true}))}catch(_){}location.reload()}},'Usar só neste navegador'));
-  $('main').replaceChildren(h('div',{class:'msg card'},kids));$('new').hidden=true;
-}
 
 (async function init(){
-  const cfg=loadCfg();
-  if(!cfg){cfgMsg('Para guardar os sorteios num ficheiro JSON no GitHub, configure o acesso.',true);return}
-  const t=setTimeout(()=>{if(!loaded&&!rafflesErr){rafflesErr='Não foi possível carregar os dados. Volte a abrir a página.';render()}},20000);
-  if(cfg.local){db=localDb();$('note').textContent='Os dados ficam guardados neste navegador, neste dispositivo.';$('note').hidden=false}
-  else{
-    try{db=await githubDb(cfg)}catch(e){clearTimeout(t);cfgMsg('Não foi possível ligar ao GitHub: '+e.message+'.',false);return}
-  }
+  db=localDb();
+  $('note').textContent='Os dados ficam guardados neste navegador. Use “Exportar dados” para guardar uma cópia em ficheiro JSON.';$('note').hidden=false;
+  const t=setTimeout(()=>{if(!loaded&&!rafflesErr){rafflesErr='Não foi possível carregar os dados. Volte a abrir a página.';render()}},10000);
   db.collection('raffles').onSnapshot(snap=>{
     clearTimeout(t);raffles=snap.docs.map(d=>Object.assign({id:d.id},d.data()));loaded=true;rafflesErr='';
     if(curId===null&&/^#s-/.test(location.hash))route();else render();

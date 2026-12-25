@@ -37,6 +37,7 @@ label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
   <span class="sp"></span>
   <button id="new" class="pri">Novo sorteio</button>
 </header>
+<div class="muted" style="text-align:center;font-size:13px;padding:6px">Os dados ficam guardados neste navegador, neste dispositivo.</div>
 <main id="main"><div class="msg" id="loading">A carregar…</div></main>
 
 <style>
@@ -344,9 +345,33 @@ function delRaffle(r,b){
 
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false)}});
 
+
+function localDb(){
+  const KEY='sorteios-db';
+  const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch(_){return {}}};
+  const save=m=>{localStorage.setItem(KEY,JSON.stringify(m))};
+  const subs=new Set();
+  const fire=()=>subs.forEach(f=>f());
+  window.addEventListener('storage',e=>{if(e.key===KEY)fire()});
+  const kids=(m,p)=>Object.keys(m).filter(k=>k.startsWith(p+'/')&&k.slice(p.length+1).indexOf('/')<0);
+  return {
+    doc:path=>({
+      set:async d=>{const m=load();m[path]=JSON.parse(JSON.stringify(d));save(m);fire()},
+      update:async d=>{const m=load();if(!m[path])throw new Error('missing');m[path]=Object.assign({},m[path],JSON.parse(JSON.stringify(d)));save(m);fire()},
+      delete:async()=>{const m=load();delete m[path];save(m);fire()}
+    }),
+    collection:path=>({
+      onSnapshot:(cb)=>{
+        const f=()=>{const m=load();cb({docs:kids(m,path).map(k=>({id:k.slice(path.length+1),data:()=>m[k]}))})};
+        subs.add(f);setTimeout(f,0);return()=>subs.delete(f);
+      }
+    })
+  };
+}
 (async function init(){
   const t=setTimeout(()=>{if(!loaded&&!rafflesErr){rafflesErr='Não foi possível carregar os dados. Volte a abrir a página.';render()}},10000);
   try{db=await claude.use('db')}catch(_){db=null}
+  if(!db)db=localDb();
   if(!db){clearTimeout(t);rafflesErr='Inicie sessão para usar esta página: os sorteios ficam guardados na sua conta.';render();return}
   db.collection('raffles').onSnapshot(snap=>{
     clearTimeout(t);raffles=snap.docs.map(d=>Object.assign({id:d.id},d.data()));loaded=true;rafflesErr='';

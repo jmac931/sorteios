@@ -35,9 +35,11 @@ label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
   <button id="back" class="sm" hidden>← Sorteios</button>
   <h1 id="title">Sorteios</h1>
   <span class="sp"></span>
+  <span id="sync" class="muted noprint" style="font-size:13px"></span>
+  <button id="cfgBtn" class="sm">Definições</button>
   <button id="new" class="pri">Novo sorteio</button>
 </header>
-<div class="muted" style="text-align:center;font-size:13px;padding:6px">Os dados ficam guardados neste navegador, neste dispositivo.</div>
+<div class="muted noprint" id="note" style="text-align:center;font-size:13px;padding:6px" hidden></div>
 <main id="main"><div class="msg" id="loading">A carregar…</div></main>
 
 <style>
@@ -87,6 +89,18 @@ h2{font-size:16px;margin:22px 0 8px}
 .acts .sp{flex:1}
 .err{color:var(--warn);font-size:14px;min-height:20px}
 .scroll{overflow-x:auto}
+.printonly{display:none}
+@media print{
+:root{--bg:#fff;--card:#fff;--ink:#000;--mute:#444;--line:#bbb;--free:#fff;--paid:#1f6f5c;--owed:#e0a030;--shadow:none}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+header.top,.noprint,.overlay{display:none!important}
+.printonly{display:block}
+body{background:#fff}
+main{max-width:none;padding:0}
+.card{box-shadow:none}
+tr,.wrow,.stat{break-inside:avoid}
+.cell.dim{opacity:1}
+}
 .wrow{display:flex;gap:14px;align-items:center;padding:10px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
 .wrow:first-of-type{border-top:0}
 .wrow .big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;min-width:56px}
@@ -132,6 +146,25 @@ h2{font-size:16px;margin:22px 0 8px}
     <div class="field"><label for="w-prize">Prémio (opcional)</label><input id="w-prize" maxlength="80" placeholder="Ex.: 1.º prémio, cabaz"></div>
     <div class="err" id="w-err"></div>
     <div class="acts"><button type="button" id="w-cancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
+  </form>
+</div>
+
+<div class="overlay" id="ov-cfg" hidden>
+  <form class="card modal" id="f-cfg" autocomplete="off">
+    <h3>Guardar os dados no GitHub</h3>
+    <p class="muted" style="font-size:14px;margin:0 0 12px">Os dados ficam num ficheiro JSON do repositório indicado. Recomendo um repositório <b>privado</b> só para os dados (por exemplo “sorteios-dados”), porque contém nomes e contactos.</p>
+    <div class="row2">
+      <div class="field"><label for="c-owner">Utilizador</label><input id="c-owner" required value="jmac931"></div>
+      <div class="field"><label for="c-repo">Repositório</label><input id="c-repo" required placeholder="sorteios-dados"></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label for="c-path">Ficheiro</label><input id="c-path" required value="data.json"></div>
+      <div class="field"><label for="c-branch">Ramo</label><input id="c-branch" required value="main"></div>
+    </div>
+    <div class="field"><label for="c-token">Token de acesso</label><input id="c-token" type="password" required autocomplete="off" placeholder="github_pat_…"></div>
+    <p class="muted" style="font-size:13px;margin:0">Crie em GitHub → Settings → Developer settings → Fine-grained tokens, limitado a esse repositório, com a permissão <b>Contents: Read and write</b>. O token fica guardado só neste navegador.</p>
+    <div class="err" id="c-err"></div>
+    <div class="acts"><button type="button" class="dng" id="c-forget" hidden>Esquecer</button><span class="sp"></span><button type="button" id="c-cancel">Cancelar</button><button class="pri" type="submit">Ligar</button></div>
   </form>
 </div>
 
@@ -240,19 +273,22 @@ function renderRaffle(main,r){
   const stats=h('div',{class:'stats'},
     stat(sold+' / '+r.n,'vendidos'),stat(String(free),'livres'),
     stat(fmt(paid*r.price),'recebido ('+paid+')'),stat(fmt(owed*r.price),'por receber ('+owed+')'),stat(fmt(sold*r.price),'total vendido'));
-  const parts=[stats];
+  const parts=[h('div',{class:'printonly'},h('h1',{style:'margin:0 0 4px;font-size:24px'},r.name),
+    h('div',{},r.n+' números · '+fmt(r.price)+' cada'+(r.date?' · sorteio em '+r.date.split('-').reverse().join('/'):'')+(r.closed?' · terminado':'')),
+    h('div',{class:'muted',style:'margin-bottom:12px'},'Impresso em '+new Date().toLocaleString('pt-PT'))),stats];
   const ws=winnersOf(r),wnums=new Set(ws.map(w=>w.number));
   if(r.closed)parts.push(h('div',{class:'muted',style:'margin-bottom:10px'},'Sorteio terminado'+(r.closedAt?' em '+new Date(r.closedAt).toLocaleDateString('pt-PT'):'')+'.'));
   if(ws.length){
     parts.push(h('div',{class:'card wbox'},h('h3',{},ws.length>1?'Vencedores ('+ws.length+')':'Vencedor'),
       ws.map((w,i)=>{const s=sales.get(w.number);return h('div',{class:'wrow'},h('div',{class:'big'},w.number),
         h('div',{class:'who'},h('b',{},s?s.name:(w.name||'(número libertado)')),h('div',{class:'muted'},[w.prize,s&&s.contact].filter(Boolean).join(' · '))),
-        h('button',{class:'sm',onclick:()=>removeWinner(r,i)},'Remover'))})));
+        h('button',{class:'sm noprint',onclick:()=>removeWinner(r,i)},'Remover'))})));
   }
   const search=h('input',{type:'search',placeholder:'Procurar comprador ou número…',value:query,'aria-label':'Procurar',oninput:e=>{query=e.target.value;const pos=e.target.selectionStart;render();const i=$('main').querySelector('input[type=search]');if(i){i.focus();try{i.setSelectionRange(pos,pos)}catch(_){}}}});
-  parts.push(h('div',{class:'tools'},search,h('span',{style:'flex:1'}),
+  parts.push(h('div',{class:'tools noprint'},search,h('span',{style:'flex:1'}),
     h('button',{class:'sm',onclick:()=>openWin(r)},'Adicionar vencedor'),
     h('button',{class:'sm',onclick:()=>db.doc('raffles/'+r.id).update(r.closed?{closed:false}:{closed:true,closedAt:Date.now()})},r.closed?'Reabrir':'Terminar sorteio'),
+    h('button',{class:'sm',onclick:()=>window.print()},'Imprimir'),
     h('button',{class:'sm',onclick:()=>copyList(r)},'Copiar lista'),
     h('button',{class:'sm',onclick:()=>openRaffleForm(r)},'Editar'),
     h('button',{class:'sm dng',onclick:e=>delRaffle(r,e.currentTarget)},'Apagar')));
@@ -268,10 +304,10 @@ function renderRaffle(main,r){
   const rows=[...sales.entries()].sort((a,b)=>a[0]-b[0]).filter(([n,s])=>!q||String(n)===q||norm(s.name+' '+(s.contact||'')+' '+(s.note||'')).includes(q));
   parts.push(h('h2',{},'Compradores ('+rows.length+')'));
   parts.push(rows.length?h('div',{class:'card scroll'},h('table',{},
-    h('thead',{},h('tr',{},['Nº','Nome','Contacto','Nota','Estado',''].map(t=>h('th',{},t)))),
+    h('thead',{},h('tr',{},['Nº','Nome','Contacto','Nota','Estado',''].map(t=>h('th',{class:t?'':'noprint'},t)))),
     h('tbody',{},rows.map(([n,s])=>h('tr',{},h('td',{class:'n'},n),h('td',{},s.name),h('td',{class:'muted'},s.contact||''),h('td',{class:'muted'},s.note||''),
       h('td',{},h('span',{class:'tag '+(s.paid?'paid':'owed')},s.paid?'pago':'por pagar')),
-      h('td',{},h('button',{class:'sm',onclick:()=>openSale(n)},'Editar'))))))):h('div',{class:'msg card'},sold?'Sem resultados.':'Ainda não há números vendidos. Toque num número para registar um comprador.'));
+      h('td',{class:'noprint'},h('button',{class:'sm',onclick:()=>openSale(n)},'Editar'))))))):h('div',{class:'msg card'},sold?'Sem resultados.':'Ainda não há números vendidos. Toque num número para registar um comprador.'));
   main.replaceChildren(...parts);
 }
 function stat(b,s){return h('div',{class:'card stat'},h('b',{},b),h('span',{},s))}
@@ -368,15 +404,111 @@ function localDb(){
     })
   };
 }
+const CFG_KEY='sorteios-gh-cfg';
+const loadCfg=()=>{try{return JSON.parse(localStorage.getItem(CFG_KEY)||'null')}catch(_){return null}};
+function setStatus(t,bad){const e=$('sync');e.textContent=t;e.style.color=bad?'var(--warn)':''}
+const enc=str=>{const b=new TextEncoder().encode(str);let bin='';b.forEach(c=>bin+=String.fromCharCode(c));return btoa(bin)};
+const dec=b64=>{const bin=atob(b64.replace(/\s/g,''));return new TextDecoder().decode(Uint8Array.from(bin,c=>c.charCodeAt(0)))};
+
+async function githubDb(cfg){
+  const api='https://api.github.com/repos/'+encodeURIComponent(cfg.owner)+'/'+encodeURIComponent(cfg.repo)+'/contents/'+cfg.path.split('/').map(encodeURIComponent).join('/');
+  const headers={Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
+  let data={},sha=null,pending=[],timer=null,flushing=false;
+  const subs=new Set();const fire=()=>subs.forEach(f=>f());
+  const kids=p=>Object.keys(data).filter(k=>k.startsWith(p+'/')&&k.slice(p.length+1).indexOf('/')<0);
+  async function fetchRemote(){
+    const res=await fetch(api+'?ref='+encodeURIComponent(cfg.branch),{headers,cache:'no-store'});
+    if(res.status===404){data={};sha=null;return}
+    if(res.status===401||res.status===403)throw new Error('acesso recusado ('+res.status+'); verifique o token');
+    if(!res.ok)throw new Error('GET '+res.status);
+    const j=await res.json();
+    sha=j.sha;data=j.content?JSON.parse(dec(j.content)||'{}'):{};
+  }
+  async function put(){
+    const body={message:'Atualização dos sorteios',content:enc(JSON.stringify(data)),branch:cfg.branch};
+    if(sha)body.sha=sha;
+    const res=await fetch(api,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},headers),body:JSON.stringify(body)});
+    if(res.status===409||res.status===422)return 'conflict';
+    if(res.status===401||res.status===403||res.status===404)throw new Error('sem permissão de escrita ('+res.status+')');
+    if(!res.ok)throw new Error('PUT '+res.status);
+    sha=(await res.json()).content.sha;return 'ok';
+  }
+  async function flush(){
+    if(flushing)return;flushing=true;
+    try{
+      while(pending.length){
+        const batch=pending;pending=[];
+        setStatus('A guardar…');
+        let tries=0;
+        while(true){
+          let r;
+          try{r=await put()}catch(e){pending=batch.concat(pending);throw e}
+          if(r==='ok')break;
+          if(++tries>3){pending=batch.concat(pending);throw new Error('conflito')}
+          await fetchRemote();batch.forEach(fn=>fn(data));fire();
+        }
+      }
+      setStatus('Guardado');
+    }catch(e){
+      setStatus('Erro ao guardar: '+e.message+' (nova tentativa em 15 s)',true);
+      clearTimeout(timer);timer=setTimeout(flush,15000);
+    }finally{flushing=false}
+  }
+  function mutate(fn){fn(data);fire();pending.push(fn);clearTimeout(timer);timer=setTimeout(flush,500);setStatus('A guardar…')}
+  setInterval(async()=>{
+    if(pending.length||flushing||document.hidden)return;
+    try{const before=sha;await fetchRemote();if(pending.length)pending.forEach(fn=>fn(data));if(sha!==before||pending.length)fire()}catch(_){}
+  },60000);
+  await fetchRemote();
+  if(!sha&&Object.keys(data).length===0){
+    try{const loc=JSON.parse(localStorage.getItem('sorteios-db')||'{}');if(Object.keys(loc).length){data=loc;pending.push(()=>{});timer=setTimeout(flush,200);setStatus('A importar dados deste navegador…')}}catch(_){}
+  }
+  const clone=x=>JSON.parse(JSON.stringify(x));
+  return {
+    doc:path=>({
+      set:async d=>{const c=clone(d);mutate(m=>{m[path]=clone(c)})},
+      update:async d=>{if(!data[path])throw new Error('missing');const c=clone(d);mutate(m=>{if(m[path])m[path]=Object.assign({},m[path],clone(c))})},
+      delete:async()=>{mutate(m=>{delete m[path]})}
+    }),
+    collection:path=>({
+      onSnapshot:cb=>{const f=()=>cb({docs:kids(path).map(k=>({id:k.slice(path.length+1),data:()=>data[k]}))});subs.add(f);setTimeout(f,0);return()=>subs.delete(f)}
+    })
+  };
+}
+
+function openCfg(){
+  const c=loadCfg();
+  if(c&&!c.local){$('c-owner').value=c.owner;$('c-repo').value=c.repo;$('c-path').value=c.path;$('c-branch').value=c.branch}
+  $('c-token').value='';$('c-err').textContent='';$('c-forget').hidden=!c;show('ov-cfg',true);
+}
+$('cfgBtn').onclick=openCfg;
+$('c-cancel').onclick=()=>show('ov-cfg',false);
+$('c-forget').onclick=()=>{try{localStorage.removeItem(CFG_KEY)}catch(_){}location.reload()};
+$('f-cfg').addEventListener('submit',e=>{
+  e.preventDefault();
+  const c={owner:$('c-owner').value.trim(),repo:$('c-repo').value.trim(),path:$('c-path').value.trim(),branch:$('c-branch').value.trim(),token:$('c-token').value.trim()};
+  if(!c.owner||!c.repo||!c.path||!c.branch||!c.token){$('c-err').textContent='Preencha todos os campos.';return}
+  try{localStorage.setItem(CFG_KEY,JSON.stringify(c))}catch(_){$('c-err').textContent='Não foi possível guardar neste navegador.';return}
+  location.reload();
+});
+function cfgMsg(text,withLocal){
+  const kids=[h('div',{style:'margin-bottom:12px'},text),h('button',{class:'pri',onclick:openCfg},'Configurar GitHub')];
+  if(withLocal)kids.push(' ',h('button',{onclick:()=>{try{localStorage.setItem(CFG_KEY,JSON.stringify({local:true}))}catch(_){}location.reload()}},'Usar só neste navegador'));
+  $('main').replaceChildren(h('div',{class:'msg card'},kids));$('new').hidden=true;
+}
+
 (async function init(){
-  const t=setTimeout(()=>{if(!loaded&&!rafflesErr){rafflesErr='Não foi possível carregar os dados. Volte a abrir a página.';render()}},10000);
-  try{db=await claude.use('db')}catch(_){db=null}
-  if(!db)db=localDb();
-  if(!db){clearTimeout(t);rafflesErr='Inicie sessão para usar esta página: os sorteios ficam guardados na sua conta.';render();return}
+  const cfg=loadCfg();
+  if(!cfg){cfgMsg('Para guardar os sorteios num ficheiro JSON no GitHub, configure o acesso.',true);return}
+  const t=setTimeout(()=>{if(!loaded&&!rafflesErr){rafflesErr='Não foi possível carregar os dados. Volte a abrir a página.';render()}},20000);
+  if(cfg.local){db=localDb();$('note').textContent='Os dados ficam guardados neste navegador, neste dispositivo.';$('note').hidden=false}
+  else{
+    try{db=await githubDb(cfg)}catch(e){clearTimeout(t);cfgMsg('Não foi possível ligar ao GitHub: '+e.message+'.',false);return}
+  }
   db.collection('raffles').onSnapshot(snap=>{
     clearTimeout(t);raffles=snap.docs.map(d=>Object.assign({id:d.id},d.data()));loaded=true;rafflesErr='';
     if(curId===null&&/^#s-/.test(location.hash))route();else render();
-  },()=>{clearTimeout(t);rafflesErr='Sem acesso aos dados deste sorteio.';render()});
+  },()=>{clearTimeout(t);rafflesErr='Sem acesso aos dados.';render()});
   route();
 })();
 })();

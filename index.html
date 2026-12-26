@@ -121,6 +121,7 @@ tr,.wrow,.stat{break-inside:avoid}
       <div class="field"><label for="r-price">Preço por número (€)</label><input id="r-price" type="number" min="0" step="0.01" required value="2"></div>
     </div>
     <div class="field"><label for="r-date">Data do sorteio (opcional)</label><input id="r-date" type="date"></div>
+    <div class="field"><label for="r-prizes">Prémios em jogo (um por linha)</label><textarea id="r-prizes" rows="4" maxlength="1500" placeholder="Cabaz de Natal&#10;Vale de 50 €&#10;Garrafa de vinho"></textarea></div>
     <div class="err" id="r-err"></div>
     <div class="acts"><button type="button" id="r-cancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
   </form>
@@ -144,10 +145,18 @@ tr,.wrow,.stat{break-inside:avoid}
     <div class="field"><label for="w-num">Número vencedor</label>
       <div style="display:flex;gap:8px"><input id="w-num" type="number" min="1" step="1" required><button type="button" id="w-rand">Sortear</button></div>
       <div class="muted" style="font-size:13px;margin-top:4px">“Sortear” escolhe ao acaso entre os números vendidos que ainda não ganharam.</div></div>
-    <div class="field"><label for="w-prize">Prémio (opcional)</label><input id="w-prize" maxlength="80" placeholder="Ex.: 1.º prémio, cabaz"></div>
+    <div class="field"><label for="w-sel" id="w-label">Prémio (opcional)</label><select id="w-sel" style="margin-bottom:8px"></select><input id="w-prize" aria-label="Outro prémio" maxlength="80" placeholder="Ex.: 1.º prémio, cabaz"></div>
     <div class="err" id="w-err"></div>
     <div class="acts"><button type="button" id="w-cancel">Cancelar</button><button class="pri" type="submit">Guardar</button></div>
   </form>
+</div>
+
+<div class="overlay" id="ov-buyers" hidden>
+  <div class="card modal">
+    <h3 id="b-title">Números por pessoa</h3>
+    <div class="scroll"><table><thead><tr><th>Nome</th><th>Qtd.</th><th>Valor</th></tr></thead><tbody id="b-body"></tbody></table></div>
+    <div class="acts"><button type="button" id="b-close">Fechar</button></div>
+  </div>
 </div>
 
 <div class="overlay" id="ov-text" hidden>
@@ -173,22 +182,22 @@ function show(id,on){$(id).hidden=!on}
 function openRaffleForm(r){
   editingRaffle=r||null;
   $('fr-title').textContent=r?'Editar sorteio':'Novo sorteio';
-  $('r-name').value=r?r.name:'';$('r-n').value=r?r.n:100;$('r-price').value=r?r.price:2;$('r-date').value=r&&r.date?r.date:'';
+  $('r-name').value=r?r.name:'';$('r-n').value=r?r.n:100;$('r-price').value=r?r.price:2;$('r-date').value=r&&r.date?r.date:'';$('r-prizes').value=prizesOf(r).join('\n');
   $('r-err').textContent='';show('ov-raffle',true);$('r-name').focus();
 }
 $('new').onclick=()=>openRaffleForm(null);
 $('r-cancel').onclick=()=>show('ov-raffle',false);
 $('f-raffle').addEventListener('submit',async e=>{
   e.preventDefault();
-  const name=$('r-name').value.trim(),n=parseInt($('r-n').value,10),price=parseFloat($('r-price').value),date=$('r-date').value;
+  const name=$('r-name').value.trim(),n=parseInt($('r-n').value,10),price=parseFloat($('r-price').value),date=$('r-date').value,prizes=$('r-prizes').value.split('\n').map(p=>p.trim()).filter(Boolean);
   if(!name||!(n>=1)||n>2000||!(price>=0)){$('r-err').textContent='Verifique os campos (n entre 1 e 2000).';return}
   if(editingRaffle){
     const maxSold=Math.max(0,...[...sales.keys()]);
     if(n<maxSold){$('r-err').textContent='Já há o número '+maxSold+' vendido; n não pode ser menor.';return}
   }
   try{
-    if(editingRaffle){await db.doc('raffles/'+editingRaffle.id).update({name,n,price,date})}
-    else{const id=Math.random().toString(16).slice(2,10);await db.doc('raffles/'+id).set({name,n,price,date,createdAt:Date.now(),sold:0,paid:0});go(id)}
+    if(editingRaffle){await db.doc('raffles/'+editingRaffle.id).update({name,n,price,date,prizes})}
+    else{const id=Math.random().toString(16).slice(2,10);await db.doc('raffles/'+id).set({name,n,price,date,prizes,createdAt:Date.now(),sold:0,paid:0});go(id)}
     show('ov-raffle',false);
   }catch(err){$('r-err').textContent='Não foi possível guardar.'}
 });
@@ -237,6 +246,7 @@ function renderList(main){
     return h('button',{class:'card rcard',onclick:()=>go(r.id)},
       h('div',{style:'flex:1;min-width:150px'},h('h3',{},r.name),
         h('div',{class:'meta'},r.n+' números · '+fmt(r.price)+' cada'+(r.date?' · sorteio em '+r.date.split('-').reverse().join('/'):'')),
+        prizesOf(r).length?h('div',{class:'meta'},'Prémios: '+prizesOf(r).join(', ')):null,
         ws.length?h('div',{class:'meta'},(ws.length>1?'Vencedores: ':'Vencedor: ')+ws.map(w=>w.number+(w.name?' ('+w.name+')':'')).join(', ')):null),
       h('div',{class:'bar'},h('i',{style:'width:'+pct+'%'})),
       h('div',{class:'num'},sold+' / '+r.n+' vendidos',h('br'),fmt(paid*r.price)+' recebidos'));
@@ -247,6 +257,9 @@ function renderList(main){
   if(old.length){out.push(h('h2',{},'Sorteios anteriores ('+old.length+')'));out.push(h('div',{class:'list'},old.map(card)))}
   main.replaceChildren(...out);
 }
+function prizesOf(r){return r&&Array.isArray(r.prizes)?r.prizes:[]}
+// para cada prémio da lista, o vencedor que o recebeu (ou null); aceita prémios repetidos
+function prizeWinners(r){const left=winnersOf(r).slice();return prizesOf(r).map(p=>{const i=left.findIndex(w=>w.prize===p);return {prize:p,w:i<0?null:left.splice(i,1)[0]}})}
 function winnersOf(r){return Array.isArray(r.winners)?r.winners:(r.winner&&r.winner.number?[r.winner]:[])}
 
 function renderRaffle(main,r){
@@ -260,6 +273,12 @@ function renderRaffle(main,r){
     h('div',{class:'muted',style:'margin-bottom:12px'},'Impresso em '+new Date().toLocaleString('pt-PT'))),stats];
   const ws=winnersOf(r),wnums=new Set(ws.map(w=>w.number));
   if(r.closed)parts.push(h('div',{class:'muted',style:'margin-bottom:10px'},'Sorteio terminado'+(r.closedAt?' em '+new Date(r.closedAt).toLocaleDateString('pt-PT'):'')+'.'));
+  const pw=prizeWinners(r);
+  if(pw.length){
+    parts.push(h('div',{class:'card wbox'},h('h3',{},'Prémios em jogo ('+pw.length+')'),
+      pw.map(x=>h('div',{class:'wrow'},h('div',{class:'who'},x.prize),
+        h('span',{class:'muted'},x.w?'saiu ao n.º '+x.w.number:'por sortear')))));
+  }
   if(ws.length){
     parts.push(h('div',{class:'card wbox'},h('h3',{},ws.length>1?'Vencedores ('+ws.length+')':'Vencedor'),
       ws.map((w,i)=>{const s=sales.get(w.number);return h('div',{class:'wrow'},h('div',{class:'big'},w.number),
@@ -268,6 +287,7 @@ function renderRaffle(main,r){
   }
   const search=h('input',{type:'search',placeholder:'Procurar comprador ou número…',value:query,'aria-label':'Procurar',oninput:e=>{query=e.target.value;const pos=e.target.selectionStart;render();const i=$('main').querySelector('input[type=search]');if(i){i.focus();try{i.setSelectionRange(pos,pos)}catch(_){}}}});
   parts.push(h('div',{class:'tools noprint'},search,h('span',{style:'flex:1'}),
+    h('button',{class:'sm',onclick:()=>openBuyers(r)},'Números por pessoa'),
     h('button',{class:'sm',onclick:()=>openWin(r)},'Adicionar vencedor'),
     h('button',{class:'sm',onclick:()=>db.doc('raffles/'+r.id).update(r.closed?{closed:false}:{closed:true,closedAt:Date.now()})},r.closed?'Reabrir':'Terminar sorteio'),
     h('button',{class:'sm',onclick:()=>window.print()},'Imprimir'),
@@ -315,8 +335,33 @@ $('s-free').onclick=async()=>{
   try{await db.doc('raffles/'+r.id+'/sales/'+editingNum).delete();show('ov-sale',false)}catch(_){$('s-err').textContent='Não foi possível libertar.'}
 };
 
+// junta as compras pelo nome (ignora maiúsculas, acentos e espaços a mais)
+function byBuyer(){
+  const m=new Map();
+  [...sales.entries()].sort((a,b)=>a[0]-b[0]).forEach(([n,s])=>{
+    const name=s.name.trim().replace(/\s+/g,' '),k=norm(name);
+    if(!m.has(k))m.set(k,{name,nums:[],owed:0});
+    const p=m.get(k);p.nums.push(n);if(!s.paid)p.owed++;
+  });
+  return [...m.values()].sort((a,b)=>b.nums.length-a.nums.length||a.name.localeCompare(b.name,'pt'));
+}
+function openBuyers(r){
+  const list=byBuyer();
+  $('b-title').textContent='Números por pessoa ('+list.length+')';
+  $('b-body').replaceChildren(...(list.length?list.map(p=>h('tr',{},
+    h('td',{},p.name,h('div',{class:'muted',style:'font-size:13px'},'n.º '+p.nums.join(', '))),
+    h('td',{class:'n'},p.nums.length),
+    h('td',{},fmt(p.nums.length*r.price),p.owed?h('div',{class:'muted',style:'font-size:13px'},'deve '+fmt(p.owed*r.price)):null))):[h('tr',{},h('td',{colspan:3,class:'muted'},'Ainda não há números vendidos.'))]));
+  show('ov-buyers',true);
+}
+$('b-close').onclick=()=>show('ov-buyers',false);
+
 let winRaffle=null;
-function openWin(r){winRaffle=r;$('w-num').value='';$('w-prize').value='';$('w-err').textContent='';show('ov-win',true);$('w-num').focus()}
+function openWin(r){winRaffle=r;$('w-num').value='';$('w-prize').value='';
+  const open=prizeWinners(r).filter(x=>!x.w).map(x=>x.prize);
+  $('w-sel').replaceChildren(...open.map(p=>h('option',{value:p},p)),h('option',{value:''},'Sem prémio'),h('option',{value:'*'},'Outro…'));
+  $('w-sel').hidden=!prizesOf(r).length;$('w-prize').hidden=!!prizesOf(r).length;$('w-err').textContent='';show('ov-win',true);$('w-num').focus()}
+$('w-sel').onchange=()=>{const other=$('w-sel').value==='*';$('w-prize').hidden=!other;if(other)$('w-prize').focus()};
 $('w-cancel').onclick=()=>show('ov-win',false);
 $('w-rand').onclick=()=>{
   const r=cur();if(!r)return;
@@ -331,7 +376,7 @@ $('f-win').addEventListener('submit',async e=>{
   if(!(num>=1&&num<=r.n)){$('w-err').textContent='Número fora do intervalo 1 a '+r.n+'.';return}
   if(!sales.has(num)){$('w-err').textContent='Esse número não foi vendido.';return}
   if(ws.some(w=>w.number===num)){$('w-err').textContent='Esse número já está na lista de vencedores.';return}
-  const entry={number:num,name:sales.get(num).name,prize:$('w-prize').value.trim(),at:Date.now()};
+  const entry={number:num,name:sales.get(num).name,prize:$('w-sel').hidden||$('w-sel').value==='*'?$('w-prize').value.trim():$('w-sel').value,at:Date.now()};
   try{await db.doc('raffles/'+r.id).update({winners:[...ws,entry],winner:null});show('ov-win',false)}catch(_){$('w-err').textContent='Não foi possível guardar.'}
 });
 async function removeWinner(r,i){
@@ -343,6 +388,7 @@ $('t-close').onclick=()=>show('ov-text',false);
 
 function listText(r){
   const lines=['Sorteio: '+r.name+' ('+r.n+' números, '+fmt(r.price)+' cada)'];
+  if(prizesOf(r).length)lines.push('Prémios: '+prizesOf(r).join(', '));
   [...sales.entries()].sort((a,b)=>a[0]-b[0]).forEach(([n,s])=>lines.push(n+'\t'+s.name+'\t'+(s.contact||'')+'\t'+(s.paid?'pago':'por pagar')));
   return lines.join('\n');
 }
@@ -361,7 +407,7 @@ function delRaffle(r,b){
   }catch(_){alert0('Não foi possível apagar.')}})();
 }
 
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false);show('ov-buyers',false)}});
 
 
 function localDb(){

@@ -159,6 +159,16 @@ tr,.wrow,.stat{break-inside:avoid}
   </div>
 </div>
 
+<div class="overlay" id="ov-img" hidden>
+  <div class="card modal">
+    <h3>Imagem para partilhar</h3>
+    <label class="chk" style="margin-bottom:10px"><input id="i-names" type="checkbox"> Mostrar nomes dos compradores</label>
+    <img id="i-prev" alt="Pré-visualização da lista de números" style="display:block;width:100%;border:1px solid var(--line);border-radius:9px">
+    <div class="err" id="i-err"></div>
+    <div class="acts"><button type="button" id="i-close">Fechar</button><button type="button" id="i-down">Descarregar</button><button type="button" class="pri" id="i-share">Partilhar</button></div>
+  </div>
+</div>
+
 <div class="overlay" id="ov-text" hidden>
   <div class="card modal">
     <h3>Lista para copiar</h3>
@@ -292,6 +302,7 @@ function renderRaffle(main,r){
     h('button',{class:'sm',onclick:()=>db.doc('raffles/'+r.id).update(r.closed?{closed:false}:{closed:true,closedAt:Date.now()})},r.closed?'Reabrir':'Terminar sorteio'),
     h('button',{class:'sm',onclick:()=>window.print()},'Imprimir'),
     h('button',{class:'sm',onclick:()=>copyList(r)},'Copiar lista'),
+    h('button',{class:'sm',onclick:()=>openImage(r)},'Partilhar imagem'),
     h('button',{class:'sm',onclick:()=>openRaffleForm(r)},'Editar'),
     h('button',{class:'sm dng',onclick:e=>delRaffle(r,e.currentTarget)},'Apagar')));
   parts.push(h('div',{class:'legend'},h('span',{},h('i',{style:'background:var(--free)'}),'livre'),h('span',{},h('i',{style:'background:var(--owed)'}),'vendido, por pagar'),h('span',{},h('i',{style:'background:var(--paid)'}),'vendido e pago')));
@@ -397,6 +408,74 @@ async function copyList(r){
   try{await navigator.clipboard.writeText(t);$('t-area').value='Copiado para a área de transferência.\n\n'+t;}catch(_){$('t-area').value=t}
   show('ov-text',true);
 }
+// desenha a lista de números num canvas (nunca inclui contactos, notas nem pagamentos)
+function drawList(r,names){
+  const n=r.n,cols=names?(n<=100?5:n<=400?8:16):(n<=200?10:n<=600?20:40);
+  const cw=names?200:100,ch=names?92:80,gap=8,pad=40,W=pad*2+cols*cw+(cols-1)*gap;
+  const c=document.createElement('canvas'),x=c.getContext('2d');
+  const F=(size,bold)=>(bold?'700 ':'400 ')+size+'px system-ui,Roboto,sans-serif';
+  const wrap=(text,font)=>{x.font=font;const out=[];let line='';
+    for(const word of text.split(/\s+/)){const t=line?line+' '+word:word;if(line&&x.measureText(t).width>W-pad*2){out.push(line);line=word}else line=t}
+    if(line)out.push(line);return out};
+  const fit=(text,max)=>{if(x.measureText(text).width<=max)return text;while(text&&x.measureText(text+'…').width>max)text=text.slice(0,-1);return text+'…'};
+  const head=[];
+  const add=(text,size,bold,color)=>wrap(text,F(size,bold)).forEach(t=>head.push({t,size,bold,color}));
+  add(r.name,48,true,'#1c1b19');
+  add(fmt(r.price)+' por número'+(r.date?' · sorteio em '+r.date.split('-').reverse().join('/'):''),28,false,'#6b6962');
+  if(prizesOf(r).length)add('Prémios: '+prizesOf(r).join(', '),28,false,'#1c1b19');
+  const ws=winnersOf(r),wnums=new Set(ws.map(w=>w.number));
+  ws.forEach(w=>add('Vencedor: n.º '+w.number+(names&&w.name?' ('+w.name+')':'')+(w.prize?' · '+w.prize:''),28,true,'#1f6f5c'));
+  const headH=head.reduce((a,l)=>a+l.size*1.35,0),rows=Math.ceil(n/cols),gridY=pad+headH+24;
+  const H=Math.ceil(gridY+rows*(ch+gap)+70+pad);
+  const k=Math.min(1,Math.sqrt(12e6/(W*H)));
+  c.width=Math.round(W*k);c.height=Math.round(H*k);x.scale(k,k);
+  x.fillStyle='#fff';x.fillRect(0,0,W,H);
+  x.textBaseline='top';x.textAlign='left';
+  let y=pad;head.forEach(l=>{x.font=F(l.size,l.bold);x.fillStyle=l.color;x.fillText(l.t,pad,y);y+=l.size*1.35});
+  x.textAlign='center';x.textBaseline='middle';
+  for(let i=1;i<=n;i++){
+    const s=sales.get(i),cx=pad+((i-1)%cols)*(cw+gap),cy=gridY+Math.floor((i-1)/cols)*(ch+gap);
+    x.fillStyle=s?'#1f6f5c':'#fff';x.fillRect(cx,cy,cw,ch);
+    x.strokeStyle=wnums.has(i)?'#c27a12':s?'#1f6f5c':'#bbb';x.lineWidth=wnums.has(i)?8:2;x.strokeRect(cx,cy,cw,ch);
+    x.fillStyle=s?'#fff':'#1c1b19';x.font=F(32,true);
+    const label=names&&s;
+    x.fillText(String(i),cx+cw/2,cy+(label?ch*.34:ch/2));
+    if(label){x.font=F(22,false);x.fillText(fit(s.name,cw-14),cx+cw/2,cy+ch*.72)}
+  }
+  x.textAlign='left';x.font=F(28,false);x.fillStyle='#1c1b19';
+  const fy=gridY+rows*(ch+gap)+36;
+  x.fillStyle='#1f6f5c';x.fillRect(pad,fy-13,26,26);
+  x.fillStyle='#1c1b19';x.fillText('ocupado',pad+36,fy);
+  x.strokeStyle='#bbb';x.lineWidth=2;x.strokeRect(pad+180,fy-13,26,26);
+  x.fillText('livre ('+(n-sales.size)+')',pad+216,fy);
+  return c;
+}
+let imgRaffle=null,imgFile=null,imgSeq=0;
+function openImage(r){imgRaffle=r;$('i-names').checked=false;show('ov-img',true);buildImage()}
+// a imagem é criada antes do toque em "Partilhar", porque o navegador só deixa partilhar logo a seguir ao toque
+function buildImage(){
+  const seq=++imgSeq;imgFile=null;$('i-err').textContent='';$('i-share').disabled=$('i-down').disabled=true;
+  drawList(imgRaffle,$('i-names').checked).toBlob(b=>{
+    if(seq!==imgSeq)return;
+    if(!b){$('i-err').textContent='Não foi possível criar a imagem.';return}
+    const slug=norm(imgRaffle.name).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'sorteio';
+    imgFile=new File([b],slug+'.png',{type:'image/png'});
+    if($('i-prev').src)URL.revokeObjectURL($('i-prev').src);
+    $('i-prev').src=URL.createObjectURL(b);$('i-share').disabled=$('i-down').disabled=false;
+  },'image/png');
+}
+function downloadImage(){
+  const a=document.createElement('a');a.href=URL.createObjectURL(imgFile);a.download=imgFile.name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+$('i-names').onchange=buildImage;
+$('i-close').onclick=()=>show('ov-img',false);
+$('i-down').onclick=downloadImage;
+$('i-share').onclick=async()=>{
+  const data={files:[imgFile]};
+  if(!(navigator.canShare&&navigator.canShare(data))){downloadImage();$('i-err').textContent='Este navegador não permite partilhar diretamente. A imagem foi descarregada: anexe-a no Messenger.';return}
+  try{await navigator.share(data)}catch(e){if(e.name!=='AbortError')$('i-err').textContent='Não foi possível partilhar. Use “Descarregar” e anexe no Messenger.'}
+};
 let delArmed=null;
 function delRaffle(r,b){
   if(delArmed!==r.id){delArmed=r.id;if(b){b.textContent='Confirmar apagar';setTimeout(()=>{if(delArmed===r.id){delArmed=null;if(b.isConnected)b.textContent='Apagar'}},4000)}return}
@@ -407,7 +486,7 @@ function delRaffle(r,b){
   }catch(_){alert0('Não foi possível apagar.')}})();
 }
 
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false);show('ov-buyers',false)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false);show('ov-buyers',false);show('ov-img',false)}});
 
 
 function localDb(){

@@ -421,7 +421,7 @@ function drawList(r,names){
   const head=[];
   const add=(text,size,bold,color)=>wrap(text,F(size,bold)).forEach(t=>head.push({t,size,bold,color}));
   add(r.name,48,true,'#1c1b19');
-  add(fmt(r.price)+' por número'+(r.date?' · sorteio em '+r.date.split('-').reverse().join('/'):''),28,false,'#6b6962');
+  if(r.date)add('Sorteio em '+r.date.split('-').reverse().join('/'),28,false,'#6b6962');
   if(prizesOf(r).length)add('Prémios: '+prizesOf(r).join(', '),28,false,'#1c1b19');
   const ws=winnersOf(r),wnums=new Set(ws.map(w=>w.number));
   ws.forEach(w=>add('Vencedor: n.º '+w.number+(names&&w.name?' ('+w.name+')':'')+(w.prize?' · '+w.prize:''),28,true,'#1f6f5c'));

@@ -91,7 +91,14 @@ h2{font-size:16px;margin:22px 0 8px}
 .err{color:var(--warn);font-size:14px;min-height:20px}
 .scroll{overflow-x:auto}
 .printonly{display:none}
+#pimg,#pcount{display:none}
 @media print{
+body.imgprint>#pcount{display:block!important;color:#000;margin-top:14px;padding:0 3.5%;font-size:13px}
+#pcount h2{font-size:15px;margin:0 0 6px;break-after:avoid}
+#pcount ul{columns:6;column-gap:10px;list-style:none;margin:0;padding:0}
+#pcount li{display:flex;justify-content:space-between;gap:4px;font-size:11px;line-height:1.3;border-bottom:1px solid #000;padding:2px 0;break-inside:avoid}
+body.imgprint>*{display:none!important}
+body.imgprint>#pimg{display:block!important;max-width:100%;max-height:98vh;margin:0 auto}
 :root{--bg:#fff;--card:#fff;--ink:#000;--mute:#444;--line:#bbb;--free:#fff;--paid:#1f6f5c;--owed:#e0a030;--shadow:none}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 header.top,.noprint,.overlay{display:none!important}
@@ -159,13 +166,16 @@ tr,.wrow,.stat{break-inside:avoid}
   </div>
 </div>
 
+<img id="pimg" alt="Lista de números para imprimir">
+<div id="pcount"></div>
+
 <div class="overlay" id="ov-img" hidden>
   <div class="card modal">
-    <h3>Imagem para partilhar</h3>
+    <h3>Imagem para partilhar ou imprimir</h3>
     <label class="chk" style="margin-bottom:10px"><input id="i-names" type="checkbox"> Mostrar nomes dos compradores</label>
     <img id="i-prev" alt="Pré-visualização da lista de números" style="display:block;width:100%;border:1px solid var(--line);border-radius:9px">
     <div class="err" id="i-err"></div>
-    <div class="acts"><button type="button" id="i-close">Fechar</button><button type="button" id="i-down">Descarregar</button><button type="button" class="pri" id="i-share">Partilhar</button></div>
+    <div class="acts"><button type="button" id="i-close">Fechar</button><button type="button" id="i-print">Imprimir</button><button type="button" id="i-down">Descarregar</button><button type="button" class="pri" id="i-share">Partilhar</button></div>
   </div>
 </div>
 
@@ -300,7 +310,7 @@ function renderRaffle(main,r){
     h('button',{class:'sm',onclick:()=>openBuyers(r)},'Números por pessoa'),
     h('button',{class:'sm',onclick:()=>openWin(r)},'Adicionar vencedor'),
     h('button',{class:'sm',onclick:()=>db.doc('raffles/'+r.id).update(r.closed?{closed:false}:{closed:true,closedAt:Date.now()})},r.closed?'Reabrir':'Terminar sorteio'),
-    h('button',{class:'sm',onclick:()=>window.print()},'Imprimir'),
+    h('button',{class:'sm',onclick:()=>openImage(r)},'Imprimir'),
     h('button',{class:'sm',onclick:()=>copyList(r)},'Copiar lista'),
     h('button',{class:'sm',onclick:()=>openImage(r)},'Partilhar imagem'),
     h('button',{class:'sm',onclick:()=>openRaffleForm(r)},'Editar'),
@@ -459,14 +469,14 @@ let imgRaffle=null,imgFile=null,imgSeq=0;
 function openImage(r){imgRaffle=r;$('i-names').checked=false;show('ov-img',true);buildImage()}
 // a imagem é criada antes do toque em "Partilhar", porque o navegador só deixa partilhar logo a seguir ao toque
 function buildImage(){
-  const seq=++imgSeq;imgFile=null;$('i-err').textContent='';$('i-share').disabled=$('i-down').disabled=true;
+  const seq=++imgSeq;imgFile=null;$('i-err').textContent='';$('i-share').disabled=$('i-down').disabled=$('i-print').disabled=true;
   drawList(imgRaffle,$('i-names').checked).toBlob(b=>{
     if(seq!==imgSeq)return;
     if(!b){$('i-err').textContent='Não foi possível criar a imagem.';return}
     const slug=norm(imgRaffle.name).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'sorteio';
     imgFile=new File([b],slug+'.png',{type:'image/png'});
     if($('i-prev').src)URL.revokeObjectURL($('i-prev').src);
-    $('i-prev').src=URL.createObjectURL(b);$('i-share').disabled=$('i-down').disabled=false;
+    $('i-prev').src=URL.createObjectURL(b);$('i-share').disabled=$('i-down').disabled=$('i-print').disabled=false;
   },'image/png');
 }
 function downloadImage(){
@@ -474,7 +484,16 @@ function downloadImage(){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 }
 $('i-names').onchange=buildImage;
-$('i-close').onclick=()=>show('ov-img',false);
+$('i-close').onclick=()=>{document.body.classList.remove('imgprint');show('ov-img',false)};
+// imprime a própria imagem da partilha, para seguir as mesmas regras
+$('i-print').onclick=async()=>{
+  const p=$('pimg');p.src=$('i-prev').src;
+  try{await p.decode()}catch(_){$('i-err').textContent='Não foi possível preparar a impressão.';return}
+  const list=byBuyer();
+  $('pcount').replaceChildren(...(list.length?[h('h2',{},'Números por pessoa ('+list.length+')'),
+    h('ul',{},list.map(x=>h('li',{},h('span',{},x.name),h('b',{},x.nums.length))))]:[]));
+  document.body.classList.add('imgprint');window.print();
+};
 $('i-down').onclick=downloadImage;
 $('i-share').onclick=async()=>{
   const data={files:[imgFile]};
@@ -491,7 +510,7 @@ function delRaffle(r,b){
   }catch(_){alert0('Não foi possível apagar.')}})();
 }
 
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false);show('ov-buyers',false);show('ov-img',false)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){show('ov-raffle',false);show('ov-sale',false);show('ov-text',false);show('ov-win',false);show('ov-buyers',false);show('ov-img',false);document.body.classList.remove('imgprint')}});
 
 
 function localDb(){

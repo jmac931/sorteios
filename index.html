@@ -420,11 +420,14 @@ function drawList(r,names){
   const fit=(text,max)=>{if(x.measureText(text).width<=max)return text;while(text&&x.measureText(text+'…').width>max)text=text.slice(0,-1);return text+'…'};
   const head=[];
   const add=(text,size,bold,color)=>wrap(text,F(size,bold)).forEach(t=>head.push({t,size,bold,color}));
-  add(r.name,48,true,'#1c1b19');
-  if(r.date)add('Sorteio em '+r.date.split('-').reverse().join('/'),28,false,'#6b6962');
-  if(prizesOf(r).length)add('Prémios: '+prizesOf(r).join(', '),28,false,'#1c1b19');
+  add(r.name,48,true,'#000');
+  if(r.date)add('Sorteio em '+r.date.split('-').reverse().join('/'),28,false,'#000');
   const ws=winnersOf(r),wnums=new Set(ws.map(w=>w.number));
-  ws.forEach(w=>add('Vencedor: n.º '+w.number+(names&&w.name?' ('+w.name+')':'')+(w.prize?' · '+w.prize:''),28,true,'#1f6f5c'));
+  // os vencedores aparecem sempre com nome; a caixa "Mostrar nomes" só afeta a grelha
+  const who=w=>{const s=sales.get(w.number),nm=s?s.name:w.name;return 'n.º '+w.number+(nm?' ('+nm+')':'')};
+  const pw=prizeWinners(r),used=new Set(pw.map(x=>x.w).filter(Boolean)),others=ws.filter(w=>!used.has(w));
+  if(pw.length){add('Prémios',32,true,'#000');pw.forEach(x=>add(x.prize+(x.w?' – '+who(x.w):ws.length?' – por sortear':''),28,!!x.w,'#000'))}
+  if(others.length){add(pw.length?'Outros vencedores':'Vencedores',32,true,'#000');others.forEach(w=>add(who(w)+(w.prize?' – '+w.prize:''),28,true,'#000'))}
   const headH=head.reduce((a,l)=>a+l.size*1.35,0),rows=Math.ceil(n/cols),gridY=pad+headH+24;
   const H=Math.ceil(gridY+rows*(ch+gap)+70+pad);
   const k=Math.min(1,Math.sqrt(12e6/(W*H)));
@@ -435,19 +438,21 @@ function drawList(r,names){
   x.textAlign='center';x.textBaseline='middle';
   for(let i=1;i<=n;i++){
     const s=sales.get(i),cx=pad+((i-1)%cols)*(cw+gap),cy=gridY+Math.floor((i-1)/cols)*(ch+gap);
-    x.fillStyle=s?'#1f6f5c':'#fff';x.fillRect(cx,cy,cw,ch);
-    x.strokeStyle=wnums.has(i)?'#c27a12':s?'#1f6f5c':'#bbb';x.lineWidth=wnums.has(i)?8:2;x.strokeRect(cx,cy,cw,ch);
-    x.fillStyle=s?'#fff':'#1c1b19';x.font=F(32,true);
+    x.fillStyle=s?'#fff':'#ccc';x.fillRect(cx,cy,cw,ch);
+    x.strokeStyle='#000';x.lineWidth=2;x.strokeRect(cx,cy,cw,ch);
+    if(wnums.has(i)){x.lineWidth=4;x.strokeRect(cx+7,cy+7,cw-14,ch-14)} // vencedor: moldura dupla
+    x.fillStyle='#000';x.font=F(32,true);
     const label=names&&s;
     x.fillText(String(i),cx+cw/2,cy+(label?ch*.34:ch/2));
     if(label){x.font=F(22,false);x.fillText(fit(s.name,cw-14),cx+cw/2,cy+ch*.72)}
   }
-  x.textAlign='left';x.font=F(28,false);x.fillStyle='#1c1b19';
+  x.textAlign='left';x.font=F(28,false);x.fillStyle='#000';
   const fy=gridY+rows*(ch+gap)+36;
-  x.fillStyle='#1f6f5c';x.fillRect(pad,fy-13,26,26);
-  x.fillStyle='#1c1b19';x.fillText('ocupado',pad+36,fy);
-  x.strokeStyle='#bbb';x.lineWidth=2;x.strokeRect(pad+180,fy-13,26,26);
-  x.fillText('livre ('+(n-sales.size)+')',pad+216,fy);
+  x.lineWidth=2;x.strokeStyle='#000';
+  const box=(bx,fill)=>{x.fillStyle=fill;x.fillRect(bx,fy-13,26,26);x.strokeRect(bx,fy-13,26,26);x.fillStyle='#000'};
+  box(pad,'#fff');x.fillText('ocupado',pad+36,fy);
+  box(pad+180,'#ccc');x.fillText('livre ('+(n-sales.size)+')',pad+216,fy);
+  if(ws.length){box(pad+420,'#fff');x.strokeRect(pad+425,fy-8,16,16);x.fillText('vencedor',pad+456,fy)}
   return c;
 }
 let imgRaffle=null,imgFile=null,imgSeq=0;
